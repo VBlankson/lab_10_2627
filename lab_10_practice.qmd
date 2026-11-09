@@ -1,0 +1,99 @@
+---
+title: Lab 10 Practice Questions
+format:
+    html:
+        css: styles.css
+---
+
+## About these questions {.unnumbered}
+
+These questions are for extra practice after Lab 10, using the same data.
+Task 1 follows on from Task 1 of the lab (chunks).
+Tasks 2 and 3 cover DuckDB, which the Week 10 notes describe but the lab does not use; they use the small file from the lab, apart from the last question of Task 2, which uses the larger file from Task 2 of the lab.
+Questions marked **Extension** are more challenging.
+
+The cell below generates the data file if it isn't already there (as in the lab), and recreates the full dataset and the `map_reduce_chunked()` function from Task 1 of the lab.
+Change `n` here if you want a different size of file; the last question of Task 2 does this.
+
+```{r}
+#| code-fold: true
+#| message: false
+set.seed(2025)
+
+n <- 100000L  # data rows
+if (!dir.exists("data")) dir.create("data")
+file_path <- paste0("data/large_data_", n, ".csv")  # path to data
+
+generate_data <- function() {
+    group <- sample(c("A","B","C","D"), n, replace = TRUE, prob = c(0.4, 0.3, 0.2, 0.1))
+    dat <- data.frame(
+        id = seq_len(n),
+        timestamp = as.POSIXct("2020-01-01", tz = "UTC") + runif(n, 0, 365*24*3600),
+        group = group,
+        value = rnorm(n, mean = 100, sd = 20) + as.numeric(factor(group, levels = c("A","B","C","D"))) * 2 + rnorm(n, 0, 1)
+    )
+
+    dat$value <- round(dat$value, 2)
+
+    readr::write_csv(dat, file_path)
+    message("Wrote ", nrow(dat), " rows to ", file_path)
+}
+if (!file.exists(file_path)) generate_data()
+```
+
+```{r}
+#| message: false
+library(tidyverse)
+
+full_data <- read_csv(file_path)
+
+map_reduce_chunked <- function(file, map_op, reduce_op, chunk_size = 1000) {
+    results <- read_csv_chunked(
+        file,
+        callback = DataFrameCallback$new(map_op),
+        chunk_size = chunk_size
+    )
+    results |> reduce(reduce_op)
+}
+```
+
+### Task 1: Standard Deviations from Chunks
+
+- [ ] **Extension:** What is the standard deviation of `value` for each group? Check your answer against `sd()` on the full data.
+
+::: {.solution}
+
+:::
+
+### Task 2: DuckDB with `duckplyr`
+
+The following code replicates the sum in Task 1 of the lab using `duckplyr`, a layer over `duckdb` that allows use of `dplyr` syntax.
+
+```{r}
+# Load required libraries
+library(duckplyr)
+
+# Register the CSV file as a table
+data <- read_csv_duckdb(file_path, prudence="stingy")
+
+# Create a virtual table for the CSV file
+data |> summarize(value_sum=sum(value))
+```
+
+- [ ] **Extension:** What is the sum of `value` for group A?
+- [ ] **Extension:** Try to compute the sums of `value` for each group. (*Hint:* use `#| error: true` at the start of your code cell to see any errors this produces.)
+- [ ] **Extension:** Use the error message to find a way to compute the sums of `value` for each group that still runs inside DuckDB.
+- [ ] **Extension:** Now experiment with the `prudence` option above. Which settings let `group_by()` work, and what is the downside? How does it compare to using `read_csv_chunked`?
+- [ ] **Extension:** Set `n` to `3000000L` in the set-up code above and run it again, then repeat the `prudence` experiment on the larger file. What changes?
+
+::: {.solution}
+
+:::
+
+### Task 3: DuckDB with `dbplyr`
+
+- [ ] The Week 10 notes show a second way to query a CSV file with DuckDB, using `DBI` and `dbplyr` as in Week 9. Use it to compute the sums of `value` for each group, and look at the SQL that is written. Why does `group_by()` work here when it didn't with `duckplyr`?
+
+::: {.solution}
+
+:::

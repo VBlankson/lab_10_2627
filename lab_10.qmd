@@ -1,0 +1,138 @@
+---
+title: Lab 10
+format:
+    html:
+        css: styles.css
+---
+
+## Objectives {.unnumbered}
+
+This lab accompanies the Week 10 notes, [*Working with Big Data*](https://soton-fds.github.io/week10.html).
+
+- Check how big a dataset really is, and read only the part of it you need.
+- Process a large file in chunks with `read_csv_chunked()`, using a "map" step and a "reduce" step.
+- Understand which summaries can be combined exactly across chunks, and which cannot.
+- See how these methods behave on a larger file, and when chunking pays off.
+
+When you have finished the lab, there are more questions on the same data in `lab_10_practice.qmd`, including standard deviations from chunks, and using DuckDB to do the work in a database.
+
+### Task 1: Working in Chunks
+
+The code below generates a large amount of dummy data for you to work with.
+It has two important parameters:
+
+- `n`: the number of rows
+- `file_path`: the path of the file written to
+
+The data file contains four columns:
+
+- An `id`
+- A `timestamp`
+- A `group` (A, B, C or D)
+- A (numeric) `value` 
+
+```{r}
+#| code-fold: true
+set.seed(2025)
+
+n <- 100000L  # data rows
+if (!dir.exists("data")) dir.create("data")
+file_path <- paste0("data/large_data_", n, ".csv")  # path to data
+
+generate_data <- function() {
+    group <- sample(c("A","B","C","D"), n, replace = TRUE, prob = c(0.4, 0.3, 0.2, 0.1))
+    dat <- data.frame(
+        id = seq_len(n),
+        timestamp = as.POSIXct("2020-01-01", tz = "UTC") + runif(n, 0, 365*24*3600),
+        group = group,
+        value = rnorm(n, mean = 100, sd = 20) + as.numeric(factor(group, levels = c("A","B","C","D"))) * 2 + rnorm(n, 0, 1)
+    )
+
+    dat$value <- round(dat$value, 2)
+
+    readr::write_csv(dat, file_path)
+    message("Wrote ", nrow(dat), " rows to ", file_path)
+}
+if (!file.exists(file_path)) generate_data()
+```
+
+::: {.callout-note}
+## This isn't really "big" data
+
+The file has 100,000 rows and is only about 3.5MB.
+It easily fits in memory, and `read_csv()` reads it in a fraction of a second.
+Genuinely big data would be tedious to work with in a short lab, because most of the time would be spent waiting.
+This data is big enough to give you an idea of how the tools work, but not big enough to be a problem.
+Task 2 uses a larger file to show what changes.
+:::
+
+Before working with the data in chunks, let's check how big it actually is (see "Is my data actually big?" in the [Week 10 notes](https://soton-fds.github.io/week10.html)).
+
+- [ ] How large is the data file on disk, in MB? (*Hint:* `file.size()` gives the size in bytes.)
+- [ ] Read the file into a `tibble` with `read_csv()`. How much memory does it use? How does this compare with the size of the file?
+- [ ] Now read only the `group` and `value` columns. How does the memory used change?
+- [ ] Read only the first 1000 rows. When might this be useful, and what is the risk?
+- [ ] Do you need the tools in the rest of this lab for this data?
+
+::: {.solution}
+
+:::
+
+The following code applies the map / reduce paradigm to sum a column in a "large" data file using `readr::read_csv_chunked`.
+
+```{r}
+# Load required libraries
+library(tidyverse)
+
+# Define a callback function to process each chunk
+process_chunk <- function(chunk, pos) {
+  chunk |>
+    summarize(chunk_sum = sum(value, na.rm = TRUE)) |>
+    pull()
+}
+
+# Process data in chunks, with timing
+start.time <- Sys.time()
+# This performs the "map" step.
+chunk_results <- read_csv_chunked(
+  file_path,
+  callback = DataFrameCallback$new(process_chunk),
+  chunk_size = 1000
+)
+end.time <- Sys.time()
+print(paste0("It took ", end.time - start.time, " seconds"))
+
+final_result <- chunk_results |>
+  reduce(`+`)
+
+print(final_result)
+```
+
+Modify the code above to answer the following questions:
+
+- [ ] Vary the `chunk_size` between 10, 100, 1000, 10000, 100000. Check the timings for each `chunk_size`. What do you notice?
+- [ ] What is the sum of `value` for group A?
+- [ ] What are the sums of `value` for each group? (*Hint:* try to write the `map` first, and check what it returns. Then think about the best way to perform the Reduce. You can do it with the `reduce` function, but you don't *need* to!)
+- [ ] What is the mean of `value` for each group? (*Hint:* is the mean of the chunk means the same as the overall mean?)
+- [ ] Could you use this approach to compute the quantiles of `value`? Explain why, or why not?
+
+::: {.solution}
+
+:::
+
+### Task 2: Scaling Up
+
+The file in Task 1 was small enough to read in a fraction of a second.
+In this task you will generate a larger file, and see which of the conclusions from Task 1 still hold.
+
+- [ ] Change `n` in the set-up code in Task 1 to `3000000L`, and run the set-up again. This writes a new, larger file (it takes a few seconds). Repeat the file size and memory questions from the start of Task 1. Is this file "big"?
+- [ ] Repeat the `chunk_size` experiment from Task 1 on the larger file, using `chunk_size` values of 1000, 10000, 100000, 1000000 and 3000000. Is the pattern the same as before? (*Note:* avoid very small values such as 10, which would take a long time.)
+- [ ] Compare `read_csv()` and `read_csv_chunked()` for computing the sums of `value` for each group. How do they differ in the memory they need, their speed, and the code you have to write? Which would you use for a 50GB file, and why? (The Week 10 notes describe other options too.)
+
+::: {.solution}
+
+:::
+
+## Finished? {.unnumbered}
+
+Carry on with the questions in `lab_10_practice.qmd`.
