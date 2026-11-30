@@ -35,7 +35,7 @@ The data file contains four columns:
 #| code-fold: true
 set.seed(2025)
 
-n <- 100000L  # data rows
+n <- 3000000L  # data rows
 if (!dir.exists("data")) dir.create("data")
 file_path <- paste0("data/large_data_", n, ".csv")  # path to data
 
@@ -75,7 +75,41 @@ Before working with the data in chunks, let's check how big it actually is (see 
 - [ ] Do you need the tools in the rest of this lab for this data?
 
 ::: {.solution}
+```{r}
+library(tidyverse)
+file.size("data/large_data_100000.csv")
+#File size is 3.53MB
+file <- read_csv("data/large_data_100000.csv")
+  
+object.size(file)
+#File size is 3.21MB, a little less than the size of the file.
 
+file_gv <- file |>
+  select(group, value) |>
+  object.size()
+#File size is 1.6MB, considerably less than before.
+
+file |>
+  head(1000)
+```
+
+```{r}
+file |>
+  group_by(group) |>
+  summarise(sum= sum(value))
+
+file_group <- file |>
+  group_by(group) |>
+  summarise(mean=mean(value))
+file_group
+
+file |>
+  summarise(mean=mean(value))
+
+file_group |>
+  summarise(mean_group=mean(mean))
+
+```
 :::
 
 The following code applies the map / reduce paradigm to sum a column in a "large" data file using `readr::read_csv_chunked`.
@@ -97,7 +131,7 @@ start.time <- Sys.time()
 chunk_results <- read_csv_chunked(
   file_path,
   callback = DataFrameCallback$new(process_chunk),
-  chunk_size = 1000
+  chunk_size = 100000
 )
 end.time <- Sys.time()
 print(paste0("It took ", end.time - start.time, " seconds"))
@@ -106,6 +140,7 @@ final_result <- chunk_results |>
   reduce(`+`)
 
 print(final_result)
+
 ```
 
 Modify the code above to answer the following questions:
@@ -117,7 +152,60 @@ Modify the code above to answer the following questions:
 - [ ] Could you use this approach to compute the quantiles of `value`? Explain why, or why not?
 
 ::: {.solution}
+`chunk_size = 10` 6.19s
+`chunk_size = 100` 0.71s
+`chunk_size = 1000` 0.14s
+`chunk_size = 10000`0.068s
+`chunk_size = 100000`0.21s
+```{r}
+process_chunk <- function(chunk, pos) {
+  chunk |>
+    group_by(group) |>
+    summarize(chunk_sum = sum(value, na.rm = TRUE), .groups="drop")
+}
 
+# Process data in chunks, with timing
+start.time <- Sys.time()
+# This performs the "map" step.
+chunk_results <- read_csv_chunked(
+  file_path,
+  callback = DataFrameCallback$new(process_chunk),
+  chunk_size = 1000
+)
+end.time <- Sys.time()
+print(paste0("It took ", end.time - start.time, " seconds"))
+
+final_result <- chunk_results |>
+  group_by(group) |>
+  summarise(chunk_sum= sum(chunk_sum), .groups="drop")
+
+print(final_result)
+```
+
+```{r}
+process_chunk <- function(chunk, pos) {
+  chunk |>
+    group_by(group) |>
+    summarize(chunk_mean = mean(value, na.rm = TRUE), .groups="drop")
+}
+
+# Process data in chunks, with timing
+start.time <- Sys.time()
+# This performs the "map" step.
+chunk_results <- read_csv_chunked(
+  file_path,
+  callback = DataFrameCallback$new(process_chunk),
+  chunk_size = 1000
+)
+end.time <- Sys.time()
+print(paste0("It took ", end.time - start.time, " seconds"))
+
+final_result <- chunk_results |>
+  group_by(group) |>
+  summarise(chunk_mean= sum(chunk_mean), .groups="drop")
+
+print(final_result)
+```
 :::
 
 ### Task 2: Scaling Up
@@ -130,7 +218,23 @@ In this task you will generate a larger file, and see which of the conclusions f
 - [ ] Compare `read_csv()` and `read_csv_chunked()` for computing the sums of `value` for each group. How do they differ in the memory they need, their speed, and the code you have to write? Which would you use for a 50GB file, and why? (The Week 10 notes describe other options too.)
 
 ::: {.solution}
+```{r}
+file.size("data/large_data_3000000.csv")
+#The enlarged file size is 111MB
 
+new_file <- read_csv("data/large_data_3000000.csv")
+object.size(new_file)
+#The file uses 96MB of memory
+
+new_file |>
+  select(group, value) |>
+  object.size()
+#The file uses 4.8MB of memory
+
+new_file |>
+  head(1000)
+
+```
 :::
 
 ## Finished? {.unnumbered}
